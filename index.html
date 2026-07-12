@@ -1,0 +1,456 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI-Powered Note App</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css">
+    <style>
+        /* Mobile-First Dark Theme Styles */
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #0d1117;
+            color: #c9d1d9;
+        }
+        .container {
+            max-width: 640px;
+        }
+        .note-card {
+            background-color: #161b22;
+            border: 1px solid #30363d;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+        }
+        .input-box {
+            background-color: #010409;
+            border: 1px solid #30363d;
+            color: #c9d1d9;
+        }
+        .btn-primary {
+            background-color: #238636;
+            color: white;
+            transition: all 0.2s;
+        }
+        .btn-primary:hover {
+            background-color: #2ea043;
+        }
+        .chat-container {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+        .message {
+            padding: 10px 14px;
+            border-radius: 18px;
+            max-width: 85%;
+            line-height: 1.4;
+        }
+        .user-message {
+            background-color: #1f364d;
+            align-self: flex-end;
+            margin-left: auto;
+            border-bottom-right-radius: 4px;
+        }
+        .ai-message {
+            background-color: #31363f;
+            align-self: flex-start;
+            margin-right: auto;
+            border-top-left-radius: 4px;
+        }
+    </style>
+</head>
+<body class="bg-gray-900 text-gray-200">
+    <div class="container mx-auto p-4 flex flex-col h-screen">
+        <header class="text-center mb-6">
+            <h1 class="text-3xl font-bold text-green-400">AI-Powered Notes</h1>
+            <p class="text-sm text-gray-400 mt-2">Organize your thoughts with Gemini</p>
+            <div id="api-key-input" class="mt-4">
+                <input type="password" id="api-key" placeholder="Enter Gemini API Key" 
+                       class="input-box w-full p-2 rounded-lg text-sm"
+                       onchange="saveApiKey(this.value)">
+                <p id="key-status" class="text-xs mt-1 text-red-400">🔑 Key required for AI features.</p>
+            </div>
+        </header>
+
+        <main class="flex-grow overflow-y-auto pb-4">
+            <div id="app-content">
+                <!-- Main Note View -->
+                <div id="main-view">
+                    <div id="input-section" class="space-y-4">
+                        <textarea id="notes-input" class="input-box w-full p-3 rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500 transition" rows="8" placeholder="Paste your notes here. I'll group and simplify them for you."></textarea>
+                        <button onclick="processNotes()" id="simplify-button" class="btn-primary w-full p-3 rounded-lg font-semibold transition">
+                            <i class="fas fa-magic"></i> Simplify & Extract Key Points
+                        </button>
+                        <div class="mt-4">
+                            <input type="text" id="generate-prompt" placeholder="✨ Describe a note to generate..." class="input-box w-full p-3 rounded-lg text-sm">
+                            <button onclick="generateNote()" id="generate-button" class="btn-primary w-full p-3 rounded-lg font-semibold mt-2 transition">
+                                ✨ Generate Note (Gemini API)
+                            </button>
+                        </div>
+                    </div>
+                    <div id="loading-spinner" class="hidden text-center mt-8">
+                        <i class="fas fa-spinner fa-spin text-green-500 text-4xl"></i>
+                        <p class="mt-2 text-gray-400">Processing...</p>
+                    </div>
+                    <div id="results-section" class="mt-8 space-y-6">
+                        <h2 class="text-2xl font-bold text-gray-100">Organized Notes</h2>
+                        <div id="organized-notes-container" class="space-y-6">
+                            <p class="text-center text-gray-500 p-8 note-card rounded-xl">Start by pasting notes or generating a new note using the prompt above!</p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Chat View -->
+                <div id="chat-view" class="hidden h-full flex flex-col">
+                    <div id="chat-messages" class="chat-container overflow-y-auto mb-4 p-2 flex-grow min-h-[300px]">
+                        <!-- Messages will be injected here -->
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <input type="text" id="chat-input" placeholder="Ask a question about the note..." class="input-box flex-grow p-3 rounded-lg">
+                        <button onclick="sendChatMessage()" class="btn-primary p-3 rounded-lg rounded-full w-12 h-12 flex items-center justify-center">
+                            <i class="fas fa-paper-plane"></i>
+                        </button>
+                    </div>
+                    <button onclick="showMainView()" class="btn-primary w-full p-3 rounded-lg font-semibold mt-4">
+                        <i class="fas fa-arrow-left"></i> Back to Notes
+                    </button>
+                </div>
+            </div>
+        </main>
+
+        <footer class="text-center py-4 text-xs text-gray-500">
+            &copy; 2025 AI-Powered Note App.
+        </footer>
+    </div>
+
+    <script>
+        // --- API & State Management ---
+        const MODEL = "gemini-2.5-flash-preview-05-20"; // Efficient model for quick tasks
+        
+        document.addEventListener('DOMContentLoaded', () => {
+            const storedKey = localStorage.getItem('geminiApiKey');
+            document.getElementById('api-key').value = storedKey || '';
+            updateKeyStatus(storedKey);
+        });
+
+        function saveApiKey(key) {
+            localStorage.setItem('geminiApiKey', key);
+            updateKeyStatus(key);
+        }
+
+        function getApiKey() {
+            return document.getElementById('api-key').value.trim();
+        }
+
+        function updateKeyStatus(key) {
+            const statusElement = document.getElementById('key-status');
+            if (key && key.length > 30) {
+                statusElement.innerText = '✅ Gemini Key Loaded!';
+                statusElement.classList.remove('text-red-400');
+                statusElement.classList.add('text-green-400');
+            } else {
+                statusElement.innerText = '🔑 Key required for AI features.';
+                statusElement.classList.remove('text-green-400');
+                statusElement.classList.add('text-red-400');
+            }
+        }
+
+        // --- GEMINI API CALLER ---
+        async function callGeminiAPI(prompt, isGrounded = false) {
+            const apiKey = getApiKey();
+            if (!apiKey) {
+                alert('Please enter your Gemini API key to use AI features.');
+                return null;
+            }
+
+            const payload = {
+                "contents": [{"parts": [{"text": prompt}]}],
+                "generationConfig": {"temperature": 0.5, "maxOutputTokens": 200},
+            };
+
+            if (isGrounded) {
+                // Add Google Search Tool for grounded responses
+                payload.tools = [{ "google_search": {} }];
+            }
+
+            const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent?key=${apiKey}`;
+
+            try {
+                const response = await fetch(apiUrl, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload),
+                });
+
+                if (!response.ok) {
+                    const errorData = await response.json();
+                    throw new Error(errorData.error.message || `API call failed with status: ${response.status}`);
+                }
+
+                const data = await response.json();
+                return data.candidates[0].content.parts[0].text;
+            } catch (error) {
+                console.error("Gemini API Error:", error);
+                alert(`Error calling Gemini API: ${error.message}. Please check your key or console for details.`);
+                return null;
+            }
+        }
+        
+        // --- NOTE ORGANIZATION (REAL AI FUNCTION) ---
+        async function processNotes() {
+            const notesInput = document.getElementById('notes-input').value;
+            const loadingSpinner = document.getElementById('loading-spinner');
+            const inputSection = document.getElementById('input-section');
+            const simplifyButton = document.getElementById('simplify-button');
+
+            if (!notesInput.trim()) {
+                alert('Please enter some notes first!');
+                return;
+            }
+            
+            inputSection.classList.add('hidden');
+            loadingSpinner.classList.remove('hidden');
+
+            const originalButtonText = simplifyButton.innerHTML;
+            simplifyButton.innerHTML = '<i class="fas fa-magic fa-spin"></i> Simplifying...';
+            simplifyButton.disabled = true;
+
+
+            const fullPrompt = `You are a helpful study assistant. Take the following raw, unstructured notes. First, group them into relevant topics. Second, for each topic, create a concise, easy-to-read summary or extract the single most important key point, ensuring the final output is significantly shorter and clearer than the original input. Present the output in the requested JSON structure.
+            
+            Raw Notes:
+            ---
+            ${notesInput}
+            ---
+
+            Output JSON Schema:
+            {
+              "Topics": [
+                {
+                  "TopicName": "Concise Topic Name based on content",
+                  "SummarizedNotes": [
+                    "Short, simple, key takeaway from Note 1",
+                    "Short, simple, key takeaway from Note 2"
+                  ]
+                }
+              ]
+            }
+            `;
+            
+            const rawResponse = await callGeminiAPI(fullPrompt, true);
+            
+            loadingSpinner.classList.add('hidden');
+            inputSection.classList.remove('hidden');
+            simplifyButton.innerHTML = originalButtonText;
+            simplifyButton.disabled = false;
+
+
+            if (rawResponse) {
+                try {
+                    // Try to parse the output as JSON
+                    const data = JSON.parse(rawResponse);
+                    
+                    // Convert the structured JSON into a flat structure for display
+                    const flatData = {};
+                    data.Topics.forEach(topic => {
+                        flatData[topic.TopicName] = topic.SummarizedNotes;
+                    });
+                    
+                    displayOrganizedNotes(flatData);
+                    document.getElementById('main-view').classList.remove('hidden');
+
+                } catch (e) {
+                    // Fallback: If AI does not return perfect JSON, display the raw output clearly
+                    const errorData = {
+                        "AI Processing Failed (Raw Output)": [rawResponse]
+                    };
+                    displayOrganizedNotes(errorData);
+                    alert("AI did not return perfect JSON, showing raw response.");
+                }
+            } else {
+                // Final fallback if the API call itself failed
+                const errorData = {
+                    "Processing Failed": ["The Gemini API call failed. Please check your API key and try again."]
+                };
+                displayOrganizedNotes(errorData);
+            }
+        }
+
+        // --- UI RENDERING ---
+        function displayOrganizedNotes(data) {
+            const container = document.getElementById('organized-notes-container');
+            container.innerHTML = '';
+            
+            if (Object.keys(data).length === 0) {
+                container.innerHTML = '<p class="text-center text-gray-500 p-8 note-card rounded-xl">No notes to display.</p>';
+                return;
+            }
+            
+            for (const topic in data) {
+                const topicHtml = `
+                    <div class="note-card p-4 rounded-xl space-y-3">
+                        <h3 class="text-xl font-semibold text-green-500 mb-2 flex items-center gap-2">
+                            <i class="fas fa-folder"></i> ${topic}
+                        </h3>
+                        <ul class="list-none space-y-3">
+                            ${data[topic].map(note => `
+                                <li class="note-content text-gray-300 border-l-4 border-green-600 pl-4 py-2 bg-gray-800/50 rounded-md">
+                                    <span class="block">${note}</span>
+                                    <div class="text-right space-x-3 text-xs mt-1">
+                                        <button onclick="summarizeNote(this)" class="text-gray-400 hover:text-green-400 font-medium">Summarize</button>
+                                        <button onclick="startChat(this)" class="text-gray-400 hover:text-blue-400 font-medium">Chat with AI</button>
+                                        <button onclick="copyToClipboard(this)" class="text-gray-400 hover:text-white font-medium">Copy</button>
+                                    </div>
+                                </li>
+                            `).join('')}
+                        </ul>
+                    </div>
+                `;
+                container.innerHTML += topicHtml;
+            }
+        }
+        
+        // --- GEMINI FEATURES ---
+        async function generateNote() {
+            const promptInput = document.getElementById('generate-prompt');
+            const prompt = promptInput.value;
+            if (!prompt.trim()) {
+                alert('Please enter a prompt to generate a note.');
+                return;
+            }
+            
+            // --- FIX APPLIED HERE: Using direct ID reference ---
+            const button = document.getElementById('generate-button');
+            const originalButtonText = button.innerHTML;
+            button.innerHTML = '<i class="fas fa-circle-notch fa-spin"></i> Generating...';
+            button.disabled = true;
+
+            const fullPrompt = `Generate a concise, creative note (around 2-3 sentences) on the following topic, writing it as if it's a personal memo or a critical insight. Topic: ${prompt}`;
+            
+            // Use Gemini API for creative generation (not grounded)
+            const generatedText = await callGeminiAPI(fullPrompt, false);
+            
+            if (generatedText) {
+                const notesInput = document.getElementById('notes-input');
+                // Prepend the new note to the input area
+                notesInput.value = generatedText.trim() + "\n\n---\n" + notesInput.value;
+                promptInput.value = '';
+                // Since a new note was generated, re-run the organization simulation
+                processNotes(); 
+            }
+
+            button.innerHTML = originalButtonText;
+            button.disabled = false;
+        }
+
+        async function summarizeNote(button) {
+            const noteElement = button.closest('li').querySelector('span');
+            const noteText = noteElement.innerText;
+            const originalButtonText = button.innerHTML;
+            button.innerHTML = 'Thinking...';
+            button.disabled = true;
+
+            const fullPrompt = `Provide a very concise, one-sentence summary of the following note: "${noteText}"`;
+            const summary = await callGeminiAPI(fullPrompt, false);
+            
+            if (summary) {
+                noteElement.innerText = summary.trim();
+            }
+            
+            button.innerHTML = originalButtonText;
+            button.disabled = false;
+        }
+
+        // --- CHAT INTERFACE LOGIC ---
+        function startChat(button) {
+            const noteElement = button.closest('li').querySelector('span');
+            const noteText = noteElement.innerText;
+            
+            // Store the context for the chat session
+            localStorage.setItem('chatContext', noteText);
+            
+            // Switch to chat view
+            document.getElementById('main-view').classList.add('hidden');
+            document.getElementById('chat-view').classList.remove('hidden');
+            
+            const chatMessagesContainer = document.getElementById('chat-messages');
+            chatMessagesContainer.innerHTML = '';
+            
+            // Welcome message with context
+            const welcomeMessage = document.createElement('div');
+            welcomeMessage.className = 'message ai-message';
+            welcomeMessage.innerHTML = `<i class="fas fa-robot text-green-400"></i> I'm ready! Ask me anything about this note: <blockquote class="mt-2 p-2 border-l-4 border-gray-600 bg-gray-700/50 italic">${noteText}</blockquote>`;
+            chatMessagesContainer.appendChild(welcomeMessage);
+
+            // Add listener to the input field for 'Enter' key
+            document.getElementById('chat-input').onkeydown = function(e) {
+                if (e.key === 'Enter') {
+                    sendChatMessage();
+                }
+            };
+        }
+        
+        async function sendChatMessage() {
+            const chatInput = document.getElementById('chat-input');
+            const chatMessagesContainer = document.getElementById('chat-messages');
+            const message = chatInput.value.trim();
+            
+            if (!message) return;
+            
+            // 1. Display user message
+            const userMessageElement = document.createElement('div');
+            userMessageElement.className = 'message user-message';
+            userMessageElement.innerText = message;
+            chatMessagesContainer.appendChild(userMessageElement);
+            chatInput.value = '';
+
+            // 2. Get the context and create the prompt
+            const context = localStorage.getItem('chatContext');
+            const fullPrompt = `Based ONLY on the following note: "${context}", and your knowledge, answer the user's question: "${message}"`;
+            
+            // 3. Show loading state
+            const loadingMessage = document.createElement('div');
+            loadingMessage.className = 'message ai-message';
+            loadingMessage.innerHTML = '<i class="fas fa-circle-notch fa-spin"></i> Thinking...';
+            chatMessagesContainer.appendChild(loadingMessage);
+            chatMessagesContainer.scrollTop = chatMessagesContainer.scrollHeight;
+
+            // 4. Call API (using grounded search)
+            const response = await callGeminiAPI(fullPrompt, true);
+
+            // 5. Update message with response
+            loadingMessage.innerHTML = response ? response.trim() : "I encountered an error. Please check your API key and try a different question.";
+            chatMessagesContainer.scrollTop = chatMessagesContainer.scrollHeight;
+        }
+
+        function showMainView() {
+            document.getElementById('chat-view').classList.add('hidden');
+            document.getElementById('main-view').classList.remove('hidden');
+            document.getElementById('input-section').classList.remove('hidden');
+            localStorage.removeItem('chatContext');
+        }
+
+        // --- UTILITIES ---
+        function copyToClipboard(button) {
+            const noteElement = button.closest('li').querySelector('span');
+            const noteText = noteElement.innerText;
+            const tempInput = document.createElement('textarea');
+            tempInput.value = noteText;
+            document.body.appendChild(tempInput);
+            tempInput.select();
+            document.execCommand('copy');
+            document.body.removeChild(tempInput);
+            
+            // Provide visual feedback
+            const originalButtonText = button.innerHTML;
+            button.innerHTML = 'Copied!';
+            setTimeout(() => {
+                button.innerHTML = originalButtonText;
+            }, 1000);
+        }
+    </script>
+</body>
+</html>
